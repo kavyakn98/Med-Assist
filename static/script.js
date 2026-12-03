@@ -1,75 +1,238 @@
 
-// ==========================================
-// MEDASSIST - MAIN JAVASCRIPT
-// ==========================================
+/* =====================================
+   MEDASSIST - MEDICINE AND REMINDER SYSTEM
+===================================== */
+
+let medicines = [];
+let activeAlarmMedicine = null;
+let reminderCheckRunning = false;
+let caregiverAlertCheckRunning = false;
+
+let audioContext = null;
+let soundEnabled = false;
+let alarmInterval = null;
 
 
-// HTML ELEMENTS
-const medicineForm = document.getElementById("medicineForm");
-const medicineList = document.getElementById("medicineList");
-const reminderList = document.getElementById("reminderList");
+// =====================================
+// PAGE INITIALIZATION
+// =====================================
+
+document.addEventListener("DOMContentLoaded", () => {
+
+    loadMedicines();
+
+    const medicineForm = document.getElementById("medicineForm");
+
+    if (medicineForm) {
+        medicineForm.addEventListener("submit", addMedicine);
+    }
+
+    const takenButton = document.getElementById("takenButton");
+    const snoozeButton = document.getElementById("snoozeButton");
+    const missedButton = document.getElementById("missedButton");
+    const enableSoundButton = document.getElementById("enableSoundButton");
+
+    if (takenButton) {
+        takenButton.addEventListener("click", () => updateActiveReminder("Taken"));
+    }
+
+    if (snoozeButton) {
+        snoozeButton.addEventListener("click", snoozeActiveReminder);
+    }
+
+    if (missedButton) {
+        missedButton.addEventListener("click", () => updateActiveReminder("Missed"));
+    }
+
+    if (enableSoundButton) {
+        enableSoundButton.addEventListener("click", enableReminderSound);
+    }
+
+    requestNotificationPermission();
+
+    if (document.getElementById("reminderList")) {
+        checkDailyReminders();
+        checkCaregiverAlerts();
+
+        setInterval(checkDailyReminders, 15000);
+        setInterval(checkCaregiverAlerts, 30000);
+    }
+});
 
 
-// ==========================================
-// 1. ADD MEDICINE
-// ==========================================
+// =====================================
+// NOTIFICATION PERMISSION
+// =====================================
 
-if (medicineForm) {
+function requestNotificationPermission() {
 
-    medicineForm.addEventListener("submit", async function(event) {
-
-        event.preventDefault();
-
-        const name = document.getElementById("medicineName").value.trim();
-        const dosage = document.getElementById("dosage").value.trim();
-        const time = document.getElementById("medicineTime").value;
-
-        if (!name || !dosage || !time) {
-            alert("Please fill in all medicine details.");
-            return;
-        }
-
-        try {
-
-            const response = await fetch("/add_medicine", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify({
-                    name: name,
-                    dosage: dosage,
-                    time: time
-                })
-            });
-
-            const result = await response.json();
-
-            if (!response.ok) {
-                throw new Error(result.error || "Unable to add medicine.");
-            }
-
-            alert("Medicine added successfully!");
-
-            medicineForm.reset();
-
-            loadMedicines();
-
-        } catch (error) {
-
-            console.error("Add medicine error:", error);
-            alert(error.message);
-
-        }
-
-    });
-
+    if ("Notification" in window && Notification.permission === "default") {
+        Notification.requestPermission();
+    }
 }
 
 
-// ==========================================
-// 2. LOAD MEDICINES FROM DATABASE
-// ==========================================
+// =====================================
+// ENABLE REMINDER SOUND
+// =====================================
+
+async function enableReminderSound() {
+
+    try {
+
+        const AudioContextClass =
+            window.AudioContext || window.webkitAudioContext;
+
+        if (!AudioContextClass) {
+            alert("Your browser does not support alarm sound.");
+            return;
+        }
+
+        if (!audioContext) {
+            audioContext = new AudioContextClass();
+        }
+
+        if (audioContext.state === "suspended") {
+            await audioContext.resume();
+        }
+
+        soundEnabled = true;
+
+        playAlarmTone();
+
+        const soundStatus = document.getElementById("soundStatus");
+
+        if (soundStatus) {
+            soundStatus.textContent = "✓ Reminder sound enabled successfully!";
+        }
+
+        const button = document.getElementById("enableSoundButton");
+
+        if (button) {
+            button.textContent = "✓ Sound Enabled";
+        }
+
+        if (activeAlarmMedicine) {
+            startAlarmSound();
+        }
+
+    } catch (error) {
+
+        console.error("Sound enable error:", error);
+
+        alert("Unable to enable sound. Please try again.");
+
+    }
+}
+
+
+// =====================================
+// PLAY ALARM TONE
+// =====================================
+
+function playAlarmTone() {
+
+    if (!soundEnabled || !audioContext) return;
+
+    if (audioContext.state !== "running") return;
+
+    const oscillator = audioContext.createOscillator();
+    const gainNode = audioContext.createGain();
+
+    oscillator.type = "sine";
+    oscillator.frequency.setValueAtTime(880, audioContext.currentTime);
+
+    gainNode.gain.setValueAtTime(0.2, audioContext.currentTime);
+
+    oscillator.connect(gainNode);
+    gainNode.connect(audioContext.destination);
+
+    oscillator.start();
+
+    oscillator.stop(audioContext.currentTime + 0.35);
+}
+
+
+// =====================================
+// START REPEATING ALARM
+// =====================================
+
+function startAlarmSound() {
+
+    if (!soundEnabled || alarmInterval) return;
+
+    playAlarmTone();
+
+    alarmInterval = setInterval(() => {
+        playAlarmTone();
+    }, 1200);
+}
+
+
+// =====================================
+// STOP ALARM SOUND
+// =====================================
+
+function stopAlarmSound() {
+
+    if (alarmInterval) {
+        clearInterval(alarmInterval);
+        alarmInterval = null;
+    }
+}
+
+
+// =====================================
+// ADD MEDICINE
+// =====================================
+
+async function addMedicine(event) {
+
+    event.preventDefault();
+
+    const name = document.getElementById("medicineName")?.value.trim();
+    const dosage = document.getElementById("dosage")?.value.trim();
+    const time = document.getElementById("medicineTime")?.value;
+
+    if (!name || !dosage || !time) {
+        alert("Please fill in all medicine details.");
+        return;
+    }
+
+    try {
+
+        const response = await fetch("/add_medicine", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({ name, dosage, time })
+        });
+
+        const result = await response.json();
+
+        if (!response.ok) {
+            throw new Error(result.error || "Unable to add medicine.");
+        }
+
+        alert("Medicine added successfully!");
+
+        document.getElementById("medicineForm").reset();
+
+        await loadMedicines();
+
+    } catch (error) {
+
+        console.error("Add medicine error:", error);
+        alert("Unable to add medicine. Please try again.");
+
+    }
+}
+
+
+// =====================================
+// LOAD MEDICINES
+// =====================================
 
 async function loadMedicines() {
 
@@ -81,183 +244,167 @@ async function loadMedicines() {
             throw new Error("Unable to load medicines.");
         }
 
-        const medicines = await response.json();
+        const data = await response.json();
 
-        displayMedicines(medicines);
-        displayReminders(medicines);
-        updateDashboard(medicines);
-        updateReminderSummary(medicines);
+        medicines = Array.isArray(data) ? data : [];
+
+        displayMedicines();
+        displayReminders();
+        updateDashboardCounts();
 
     } catch (error) {
 
-        console.error("Loading error:", error);
-
-        if (medicineList) {
-            medicineList.innerHTML = "<p>Unable to load medicines.</p>";
-        }
-
-        if (reminderList) {
-            reminderList.innerHTML = "<p>Unable to load reminders.</p>";
-        }
+        console.error("Load medicines error:", error);
 
     }
-
 }
 
 
-// ==========================================
-// 3. DISPLAY MEDICINES
-// ==========================================
+// =====================================
+// DISPLAY MEDICINES
+// =====================================
 
-function displayMedicines(medicines) {
+function displayMedicines() {
 
-    if (!medicineList) {
-        return;
-    }
+    const medicineList = document.getElementById("medicineList");
+
+    if (!medicineList) return;
 
     medicineList.innerHTML = "";
 
     if (medicines.length === 0) {
 
         medicineList.innerHTML = `
-            <div class="schedule-placeholder">
-                <div class="placeholder-icon">💊</div>
-                <h3>No medicines added yet</h3>
-                <p>Add your first medicine using the form above.</p>
-            </div>
+            <p>No medicines added yet.</p>
         `;
 
         return;
     }
 
-    medicines.forEach(function(medicine) {
+    medicines.forEach(medicine => {
 
         const card = document.createElement("div");
         card.className = "medicine-card";
 
-        const details = document.createElement("div");
+        card.innerHTML = `
+            <div>
+                <h3>${escapeHTML(medicine.name)}</h3>
+                <p>Dosage: ${escapeHTML(medicine.dosage)}</p>
+                <p>Time: ${escapeHTML(medicine.time)}</p>
+                <p>Status: ${escapeHTML(medicine.status || "Upcoming")}</p>
+            </div>
 
-        const name = document.createElement("h3");
-        name.textContent = medicine.name;
+            <button class="delete-button"
+                    data-id="${medicine.id}">
+                Delete
+            </button>
+        `;
 
-        const dosage = document.createElement("p");
-        dosage.textContent = "Dosage: " + medicine.dosage;
-
-        const time = document.createElement("p");
-        time.textContent = "Reminder Time: " + medicine.time;
-
-        const status = document.createElement("p");
-        status.textContent = "Status: " + medicine.status;
-
-        details.appendChild(name);
-        details.appendChild(dosage);
-        details.appendChild(time);
-        details.appendChild(status);
-
-        const deleteButton = document.createElement("button");
-        deleteButton.textContent = "Delete";
-
-        deleteButton.addEventListener("click", function() {
+        card.querySelector(".delete-button").addEventListener("click", () => {
             deleteMedicine(medicine.id);
         });
-
-        card.appendChild(details);
-        card.appendChild(deleteButton);
 
         medicineList.appendChild(card);
 
     });
-
 }
 
 
-// ==========================================
-// 4. DISPLAY REMINDERS
-// ==========================================
+// =====================================
+// DISPLAY REMINDERS
+// =====================================
 
-function displayReminders(medicines) {
+function displayReminders() {
 
-    if (!reminderList) {
-        return;
-    }
+    const reminderList = document.getElementById("reminderList");
+
+    if (!reminderList) return;
 
     reminderList.innerHTML = "";
 
     if (medicines.length === 0) {
 
         reminderList.innerHTML = `
-            <div class="schedule-placeholder">
-                <div class="placeholder-icon">🔔</div>
-                <h3>No reminders available</h3>
-                <p>Add medicines and their reminder times to see your schedule here.</p>
-                <a href="/medicines" class="secondary-link">+ Add Medicine</a>
-            </div>
+            <p>No reminders available. Add a medicine to get started.</p>
         `;
 
         return;
     }
 
-    const sortedMedicines = [...medicines].sort(function(a, b) {
-        return a.time.localeCompare(b.time);
-    });
-
-    sortedMedicines.forEach(function(medicine) {
+    medicines.forEach(medicine => {
 
         const card = document.createElement("div");
         card.className = "reminder-card";
 
-        const details = document.createElement("div");
-
-        const name = document.createElement("h3");
-        name.textContent = medicine.name;
-
-        const dosage = document.createElement("p");
-        dosage.textContent = "Dosage: " + medicine.dosage;
-
-        const time = document.createElement("p");
-        time.textContent = "Scheduled time: " + medicine.time;
-
-        const status = document.createElement("p");
-        status.textContent = "Status: " + medicine.status;
-
-        details.appendChild(name);
-        details.appendChild(dosage);
-        details.appendChild(time);
-        details.appendChild(status);
-
-        const timeLabel = document.createElement("span");
-        timeLabel.textContent = medicine.time;
-        timeLabel.style.color = "#159e96";
-        timeLabel.style.fontWeight = "700";
-        timeLabel.style.fontSize = "12px";
-
-        card.appendChild(details);
-        card.appendChild(timeLabel);
+        card.innerHTML = `
+            <div>
+                <h3>${escapeHTML(medicine.name)}</h3>
+                <p>Dosage: ${escapeHTML(medicine.dosage)}</p>
+                <p>Scheduled time: ${escapeHTML(medicine.time)}</p>
+                <p>Status: ${escapeHTML(medicine.status || "Upcoming")}</p>
+            </div>
+        `;
 
         reminderList.appendChild(card);
 
     });
-
 }
 
 
-// ==========================================
-// 5. DELETE MEDICINE
-// ==========================================
+// =====================================
+// DASHBOARD COUNTS
+// =====================================
+
+function updateDashboardCounts() {
+
+    const total = medicines.length;
+
+    const taken = medicines.filter(
+        medicine => medicine.status === "Taken"
+    ).length;
+
+    const missed = medicines.filter(
+        medicine => medicine.status === "Missed"
+    ).length;
+
+    const upcoming = medicines.filter(
+        medicine => medicine.status !== "Taken" &&
+                    medicine.status !== "Missed"
+    ).length;
+
+    setText("totalCount", total);
+    setText("takenCount", taken);
+    setText("missedCount", missed);
+    setText("upcomingCount", upcoming);
+
+    setText("reminderTotal", total);
+    setText("reminderUpcoming", upcoming);
+}
+
+
+function setText(id, value) {
+
+    const element = document.getElementById(id);
+
+    if (element) {
+        element.textContent = value;
+    }
+}
+
+
+// =====================================
+// DELETE MEDICINE
+// =====================================
 
 async function deleteMedicine(id) {
 
-    const confirmDelete = confirm(
-        "Are you sure you want to delete this medicine?"
-    );
-
-    if (!confirmDelete) {
+    if (!confirm("Are you sure you want to delete this medicine?")) {
         return;
     }
 
     try {
 
-        const response = await fetch("/delete_medicine/" + id, {
+        const response = await fetch(`/delete_medicine/${id}`, {
             method: "DELETE"
         });
 
@@ -265,245 +412,98 @@ async function deleteMedicine(id) {
             throw new Error("Unable to delete medicine.");
         }
 
-        alert("Medicine deleted successfully!");
-
-        loadMedicines();
+        await loadMedicines();
 
     } catch (error) {
 
         console.error("Delete error:", error);
-        alert(error.message);
-
-    }
-
-}
-
-
-// ==========================================
-// 6. UPDATE MEDICINE STATUS
-// ==========================================
-
-async function updateMedicineStatus(id, status) {
-
-    try {
-
-        const response = await fetch("/update_status/" + id, {
-            method: "PUT",
-            headers: {
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify({
-                status: status
-            })
-        });
-
-        const result = await response.json();
-
-        if (!response.ok) {
-            throw new Error(result.error || "Unable to update status.");
-        }
-
-        loadMedicines();
-
-    } catch (error) {
-
-        console.error("Status update error:", error);
-        alert(error.message);
-
-    }
-
-}
-
-
-// ==========================================
-// 7. UPDATE DASHBOARD COUNTS
-// ==========================================
-
-function updateDashboard(medicines) {
-
-    const totalElement = document.getElementById("totalCount");
-    const takenElement = document.getElementById("takenCount");
-    const upcomingElement = document.getElementById("upcomingCount");
-    const missedElement = document.getElementById("missedCount");
-
-    const total = medicines.length;
-
-    const taken = medicines.filter(function(medicine) {
-        return medicine.status === "Taken";
-    }).length;
-
-    const missed = medicines.filter(function(medicine) {
-        return medicine.status === "Missed";
-    }).length;
-
-    const upcoming = medicines.filter(function(medicine) {
-        return medicine.status === "Upcoming" ||
-               medicine.status === "Snoozed";
-    }).length;
-
-    if (totalElement) totalElement.textContent = total;
-    if (takenElement) takenElement.textContent = taken;
-    if (upcomingElement) upcomingElement.textContent = upcoming;
-    if (missedElement) missedElement.textContent = missed;
-
-}
-
-
-// ==========================================
-// 8. UPDATE REMINDER PAGE COUNTS
-// ==========================================
-
-function updateReminderSummary(medicines) {
-
-    const totalElement = document.getElementById("reminderTotal");
-    const upcomingElement = document.getElementById("reminderUpcoming");
-
-    const total = medicines.length;
-
-    const upcoming = medicines.filter(function(medicine) {
-        return medicine.status === "Upcoming" ||
-               medicine.status === "Snoozed";
-    }).length;
-
-    if (totalElement) {
-        totalElement.textContent = total;
-    }
-
-    if (upcomingElement) {
-        upcomingElement.textContent = upcoming;
-    }
-
-}
-
-
-// ==========================================
-// 9. ALARM BUTTON ACTIONS
-// ==========================================
-
-// These buttons will be connected to the
-// active alarm when we build the alarm engine.
-
-const takenButton = document.getElementById("takenButton");
-const snoozeButton = document.getElementById("snoozeButton");
-const missedButton = document.getElementById("missedButton");
-
-
-// ==========================================
-// 10. INITIAL WEBSITE LOAD
-// ==========================================
-
-loadMedicines();
-// ==========================================
-// 11. BROWSER NOTIFICATION PERMISSION
-// ==========================================
-
-async function requestNotificationPermission() {
-
-    if (!("Notification" in window)) {
-        alert("Your browser does not support notifications.");
-        return;
-    }
-
-    if (Notification.permission === "default") {
-
-        const permission = await Notification.requestPermission();
-
-        if (permission === "granted") {
-            alert("Notifications enabled successfully!");
-        }
-
-    } else if (Notification.permission === "granted") {
-
-        console.log("Notifications are already enabled.");
-
-    } else {
-
-        alert("Please enable notifications in your browser settings.");
+        alert("Unable to delete medicine.");
 
     }
 }
 
-requestNotificationPermission();
-// ==========================================
-// 11. BROWSER NOTIFICATION PERMISSION
-// ==========================================
 
-async function requestNotificationPermission() {
-
-    if (!("Notification" in window)) {
-        alert("Your browser does not support notifications.");
-        return;
-    }
-
-    if (Notification.permission === "default") {
-
-        const permission = await Notification.requestPermission();
-
-        if (permission === "granted") {
-            alert("Notifications enabled successfully!");
-        }
-
-    } else if (Notification.permission === "granted") {
-
-        console.log("Notifications are already enabled.");
-
-    } else {
-
-        alert("Please enable notifications in your browser settings.");
-
-    }
-}
-
-requestNotificationPermission();
-
-let activeAlarmMedicine = null;
+// =====================================
+// CHECK DAILY REMINDERS
+// =====================================
 
 async function checkDailyReminders() {
+
+    if (reminderCheckRunning || activeAlarmMedicine) return;
+
+    reminderCheckRunning = true;
+
     try {
-        const response = await fetch("/get_medicines");
 
-        if (!response.ok) {
-            throw new Error("Unable to fetch medicines");
-        }
+        await loadMedicines();
 
-        const medicines = await response.json();
         const now = new Date();
-
-        const currentTime =
-            String(now.getHours()).padStart(2, "0") + ":" +
-            String(now.getMinutes()).padStart(2, "0");
 
         for (const medicine of medicines) {
 
-            if (
-                medicine.status === "Taken" ||
-                medicine.status === "Missed"
-            ) {
+            if (medicine.status === "Taken" ||
+                medicine.status === "Missed") {
                 continue;
             }
 
             if (medicine.status === "Snoozed") {
-                if (
-                    !medicine.snoozed_until ||
-                    new Date(medicine.snoozed_until) > now
-                ) {
-                    continue;
+
+                if (!medicine.snoozed_until) continue;
+
+                const snoozeTime = new Date(
+                    medicine.snoozed_until.replace(" ", "T")
+                );
+
+                if (now >= snoozeTime) {
+
+                    await fetch(`/update_status/${medicine.id}`, {
+                        method: "PUT",
+                        headers: {
+                            "Content-Type": "application/json"
+                        },
+                        body: JSON.stringify({ status: "Upcoming" })
+                    });
+
+                    await loadMedicines();
+
+                    const refreshed = medicines.find(
+                        item => item.id === medicine.id
+                    );
+
+                    if (refreshed) {
+                        await triggerMedicineAlarm(refreshed);
+                    }
+
+                    break;
                 }
-            } else if (medicine.time > currentTime) {
+
+                continue;
+            }
+
+            const scheduledTime = getTodayTime(medicine.time);
+
+            if (!scheduledTime || now < scheduledTime) {
+                continue;
+            }
+
+            const attempts = Number(medicine.attempts || 0);
+
+            if (attempts >= 3) {
                 continue;
             }
 
             if (medicine.last_reminded) {
-                const lastTime = new Date(medicine.last_reminded);
-                const difference = (now - lastTime) / 60000;
 
-                if (difference < 5) {
+                const lastReminded = new Date(
+                    medicine.last_reminded.replace(" ", "T")
+                );
+
+                const minutesPassed =
+                    (now - lastReminded) / 60000;
+
+                if (minutesPassed < 5) {
                     continue;
                 }
-            }
-
-            if (medicine.attempts >= 3) {
-                continue;
             }
 
             await triggerMedicineAlarm(medicine);
@@ -511,56 +511,277 @@ async function checkDailyReminders() {
         }
 
     } catch (error) {
-        console.error("Reminder checking error:", error);
+
+        console.error("Reminder check error:", error);
+
+    } finally {
+
+        reminderCheckRunning = false;
+
     }
 }
 
+
+// =====================================
+// GET TODAY'S SCHEDULED TIME
+// =====================================
+
+function getTodayTime(timeString) {
+
+    if (!timeString) return null;
+
+    const parts = timeString.split(":");
+
+    if (parts.length < 2) return null;
+
+    const date = new Date();
+
+    date.setHours(Number(parts[0]));
+    date.setMinutes(Number(parts[1]));
+    date.setSeconds(0);
+    date.setMilliseconds(0);
+
+    return date;
+}
+
+
+// =====================================
+// TRIGGER MEDICINE ALARM
+// =====================================
+
 async function triggerMedicineAlarm(medicine) {
 
-    const response = await fetch(
-        "/record_attempt/" + medicine.id,
-        { method: "POST" }
-    );
-
-    if (!response.ok) {
-        console.error("Failed to record reminder attempt");
-        return;
-    }
-
-    const result = await response.json();
+    if (activeAlarmMedicine) return;
 
     activeAlarmMedicine = medicine;
+
+    try {
+
+        const response = await fetch(
+            `/record_attempt/${medicine.id}`,
+            { method: "POST" }
+        );
+
+        if (!response.ok) {
+            throw new Error("Unable to record reminder attempt.");
+        }
+
+        showAlarmPanel(medicine);
+        sendBrowserNotification(medicine);
+
+        startAlarmSound();
+
+    } catch (error) {
+
+        console.error("Alarm error:", error);
+        activeAlarmMedicine = null;
+
+    }
+}
+
+
+// =====================================
+// SHOW ALARM PANEL
+// =====================================
+
+function showAlarmPanel(medicine) {
 
     const alarmBox = document.getElementById("alarmBox");
 
     if (alarmBox) {
-        document.getElementById("alarmMedicineName").textContent =
-            medicine.name;
-
-        document.getElementById("alarmDosage").textContent =
-            medicine.dosage;
-
         alarmBox.style.display = "block";
-
-        alarmBox.scrollIntoView({
-            behavior: "smooth",
-            block: "center"
-        });
     }
+
+    setText("alarmMedicineName", medicine.name);
+    setText("alarmDosage", medicine.dosage);
+}
+
+
+// =====================================
+// BROWSER NOTIFICATION
+// =====================================
+
+function sendBrowserNotification(medicine) {
+
+    if (!("Notification" in window)) return;
 
     if (Notification.permission === "granted") {
-        new Notification("MedAssist - Medicine Reminder", {
-            body: "Time to take " + medicine.name +
-                  " (" + medicine.dosage + ")",
-            tag: "medicine-" + medicine.id
-        });
-    }
 
-    if (result.caregiver_alert_due) {
-        console.log("Caregiver alert is due for:", medicine.name);
+        const notification = new Notification(
+            "MedAssist Medicine Reminder",
+            {
+                body: `Time to take ${medicine.name} (${medicine.dosage}).`,
+                icon: "/static/favicon.ico"
+            }
+        );
+
+        notification.onclick = () => {
+            window.focus();
+            notification.close();
+        };
     }
 }
 
-checkDailyReminders();
 
-setInterval(checkDailyReminders, 15000);
+// =====================================
+// TAKEN / MISSED BUTTON
+// =====================================
+
+async function updateActiveReminder(status) {
+
+    if (!activeAlarmMedicine) {
+        alert("No active reminder.");
+        return;
+    }
+
+    const medicineId = activeAlarmMedicine.id;
+
+    try {
+
+        const response = await fetch(`/update_status/${medicineId}`, {
+            method: "PUT",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({ status })
+        });
+
+        if (!response.ok) {
+            throw new Error("Unable to update medicine status.");
+        }
+
+        hideAlarmPanel();
+        await loadMedicines();
+
+        alert(
+            status === "Taken"
+                ? "Medicine marked as Taken."
+                : "Medicine marked as Not Available."
+        );
+
+    } catch (error) {
+
+        console.error("Status update error:", error);
+        alert("Unable to update status. Please try again.");
+
+    }
+}
+
+
+// =====================================
+// SNOOZE REMINDER
+// =====================================
+
+async function snoozeActiveReminder() {
+
+    if (!activeAlarmMedicine) {
+        alert("No active reminder.");
+        return;
+    }
+
+    const medicineId = activeAlarmMedicine.id;
+
+    try {
+
+        const response = await fetch(
+            `/snooze_reminder/${medicineId}`,
+            { method: "POST" }
+        );
+
+        if (!response.ok) {
+            throw new Error("Unable to snooze reminder.");
+        }
+
+        hideAlarmPanel();
+        await loadMedicines();
+
+        alert("Reminder snoozed for 10 minutes.");
+
+    } catch (error) {
+
+        console.error("Snooze error:", error);
+        alert("Unable to snooze reminder.");
+
+    }
+}
+
+
+// =====================================
+// HIDE ALARM PANEL
+// =====================================
+
+function hideAlarmPanel() {
+
+    stopAlarmSound();
+
+    const alarmBox = document.getElementById("alarmBox");
+
+    if (alarmBox) {
+        alarmBox.style.display = "none";
+    }
+
+    activeAlarmMedicine = null;
+}
+
+
+// =====================================
+// CAREGIVER FOLLOW-UP CHECK
+// =====================================
+
+async function checkCaregiverAlerts() {
+
+    if (caregiverAlertCheckRunning) return;
+
+    caregiverAlertCheckRunning = true;
+
+    try {
+
+        const response = await fetch("/check_caregiver_alerts");
+
+        if (!response.ok) return;
+
+        const alerts = await response.json();
+
+        if (Array.isArray(alerts) && alerts.length > 0) {
+
+            alerts.forEach(alertItem => {
+
+                window.alert(
+                    `Caregiver follow-up alert:\n${alertItem.name} has not been confirmed.`
+                );
+
+            });
+        }
+
+    } catch (error) {
+
+        console.error("Caregiver alert check error:", error);
+
+    } finally {
+
+        caregiverAlertCheckRunning = false;
+
+    }
+}
+
+
+// =====================================
+// SAFE HTML TEXT
+// =====================================
+
+function escapeHTML(value) {
+
+    return String(value ?? "").replace(/[&<>"']/g, character => {
+
+        const entities = {
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#039;"
+        };
+
+        return entities[character];
+
+    });
+}
