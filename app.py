@@ -2,7 +2,7 @@
 from flask import Flask, render_template, request, jsonify
 import sqlite3
 from datetime import datetime, date, timedelta
-
+from predict import predict_missed_dose
 app = Flask(__name__)
 
 DATABASE = "database.db"
@@ -167,6 +167,32 @@ def get_medicines():
 
     return jsonify(result)
 
+# ---------------- ML DOSE PREDICTION ----------------
+
+@app.route("/predict_missed_dose", methods=["POST"])
+def predict_dose():
+
+    data = request.get_json(silent=True) or {}
+
+    missed_before = data.get("missed_before")
+    snoozed_before = data.get("snoozed_before")
+    dose_hour = data.get("dose_hour")
+    day_of_week = data.get("day_of_week")
+
+    if None in [missed_before, snoozed_before,
+                dose_hour, day_of_week]:
+        return jsonify({
+            "error": "All fields are required"
+        }), 400
+
+    result = predict_missed_dose(
+        missed_before,
+        snoozed_before,
+        dose_hour,
+        day_of_week
+    )
+
+    return jsonify({"prediction": result})
 
 # ---------------- RECORD REMINDER ATTEMPT ----------------
 
