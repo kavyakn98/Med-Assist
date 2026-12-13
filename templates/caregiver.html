@@ -1,0 +1,189 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Caregiver Alerts | MedAssist</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='style.css') }}">
+
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+          rel="stylesheet">
+
+    <style>
+        .caregiver-container {
+            margin-top: 25px;
+        }
+
+        .caregiver-info {
+            background: #f1edff;
+            border-radius: 16px;
+            padding: 22px;
+            margin-bottom: 25px;
+        }
+
+        .caregiver-info h3 {
+            margin-bottom: 8px;
+            color: #5737a5;
+        }
+
+        .caregiver-info p {
+            color: #555;
+            line-height: 1.6;
+        }
+
+        .caregiver-card {
+            background: white;
+            border: 1px solid #e8e8ef;
+            border-radius: 15px;
+            padding: 22px;
+            margin-bottom: 16px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.04);
+        }
+
+        .caregiver-card h3 {
+            margin-bottom: 12px;
+        }
+
+        .caregiver-card p {
+            margin: 8px 0;
+            color: #666;
+        }
+
+        .caregiver-card button {
+            margin-top: 15px;
+            padding: 11px 18px;
+            border: none;
+            border-radius: 8px;
+            background: #6b4bd1;
+            color: white;
+            cursor: pointer;
+            font-weight: 600;
+        }
+
+        .caregiver-card button:disabled {
+            background: #999;
+            cursor: default;
+        }
+
+        .alert-status {
+            display: inline-block;
+            padding: 6px 12px;
+            border-radius: 20px;
+            background: #fff0d9;
+            color: #a46100;
+            font-size: 13px;
+            font-weight: 700;
+        }
+
+        .alert-status.resolved {
+            background: #e1f7e9;
+            color: #187a3b;
+        }
+
+        .empty-alerts {
+            background: white;
+            border-radius: 15px;
+            padding: 40px 20px;
+            text-align: center;
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="app-container">
+
+    <aside class="sidebar">
+
+        <div class="logo">
+            <div class="logo-icon">✚</div>
+            <div>
+                <h2>MedAssist</h2>
+                <span>SMART HEALTHCARE</span>
+            </div>
+        </div>
+
+        <p class="menu-heading">MENU</p>
+
+        <nav class="sidebar-nav">
+            <a href="/" class="nav-link"><span>▦</span> Dashboard</a>
+            <a href="/medicines" class="nav-link"><span>💊</span> My Medicines</a>
+            <a href="/reminders" class="nav-link"><span>◷</span> Reminders</a>
+            <a href="/caregiver" class="nav-link active"><span>♥</span> Caregiver Alerts</a>
+        </nav>
+
+        <div class="sidebar-bottom">
+            <div class="help-card">
+                <div class="help-icon">♥</div>
+                <h3>Stay Healthy!</h3>
+                <p>Small steps every day make a healthier life.</p>
+            </div>
+            <p class="sidebar-footer">MedAssist © 2026</p>
+        </div>
+
+    </aside>
+
+    <main class="main-content">
+
+        <header class="topbar">
+            <div>
+                <p class="breadcrumb">Pages / Caregiver</p>
+                <h2>Caregiver Alerts</h2>
+            </div>
+
+            <div class="profile">
+                <div class="profile-icon">👤</div>
+                <div>
+                    <h4>Caregiver Panel</h4>
+                    <span>Medicine follow-up</span>
+                </div>
+            </div>
+        </header>
+
+        <section class="page-intro">
+            <div>
+                <span class="welcome-tag">PATIENT FOLLOW-UP</span>
+                <h1>Caregiver Dashboard</h1>
+                <p>View medicine reminders that need caregiver attention.</p>
+            </div>
+            <div class="intro-icon">♥</div>
+        </section>
+
+        <section class="caregiver-info">
+            <h3>How caregiver alerts work</h3>
+            <p>
+                When a medicine reminder receives three unanswered
+                attempts, MedAssist schedules a caregiver follow-up
+                after 30 minutes. If the medicine is still not marked
+                Taken or Missed, an alert appears here.
+            </p>
+        </section>
+
+        <section class="dashboard-panel caregiver-container">
+            <div class="panel-heading">
+                <div>
+                    <h2>Caregiver Notifications</h2>
+                    <p>Alerts requiring attention.</p>
+                </div>
+                <span class="reminder-icon">🔔</span>
+            </div>
+
+            <div id="caregiverAlertList">
+                <div class="empty-alerts">Loading caregiver alerts...</div>
+            </div>
+        </section>
+
+        <footer class="page-footer">
+            Made with care ♥ | MedAssist Caregiver System
+        </footer>
+
+    </main>
+</div>
+
+<script src="{{ url_for('static', filename='caregiver.js') }}"></script>
+
+</body>
+</html>

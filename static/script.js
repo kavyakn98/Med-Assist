@@ -41,7 +41,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     if (missedButton) {
-        missedButton.addEventListener("click", () => updateActiveReminder("Missed"));
+        missedButton.addEventListener("click", handleNotAvailable);
     }
 
     if (enableSoundButton) {
@@ -119,7 +119,6 @@ async function enableReminderSound() {
     } catch (error) {
 
         console.error("Sound enable error:", error);
-
         alert("Unable to enable sound. Please try again.");
 
     }
@@ -133,7 +132,6 @@ async function enableReminderSound() {
 function playAlarmTone() {
 
     if (!soundEnabled || !audioContext) return;
-
     if (audioContext.state !== "running") return;
 
     const oscillator = audioContext.createOscillator();
@@ -148,7 +146,6 @@ function playAlarmTone() {
     gainNode.connect(audioContext.destination);
 
     oscillator.start();
-
     oscillator.stop(audioContext.currentTime + 0.35);
 }
 
@@ -209,10 +206,10 @@ async function addMedicine(event) {
             body: JSON.stringify({ name, dosage, time })
         });
 
-        const result = await response.json();
+        const result = await readServerResponse(response);
 
-        if (!response.ok) {
-            throw new Error(result.error || "Unable to add medicine.");
+        if (!response.ok || !result.success) {
+            throw new Error(result.message || "Unable to add medicine.");
         }
 
         alert("Medicine added successfully!");
@@ -224,7 +221,34 @@ async function addMedicine(event) {
     } catch (error) {
 
         console.error("Add medicine error:", error);
-        alert("Unable to add medicine. Please try again.");
+        alert(error.message);
+
+    }
+}
+
+
+// =====================================
+// COMMON SERVER RESPONSE HANDLER
+// =====================================
+
+async function readServerResponse(response) {
+
+    const responseText = await response.text();
+
+    console.log("Server status:", response.status);
+    console.log("Server response:", responseText);
+
+    try {
+
+        return JSON.parse(responseText);
+
+    } catch (error) {
+
+        console.error("Invalid JSON response:", responseText);
+
+        throw new Error(
+            `Server returned HTML or invalid JSON. HTTP status: ${response.status}. Check the VS Code terminal.`
+        );
 
     }
 }
@@ -244,7 +268,7 @@ async function loadMedicines() {
             throw new Error("Unable to load medicines.");
         }
 
-        const data = await response.json();
+        const data = await readServerResponse(response);
 
         medicines = Array.isArray(data) ? data : [];
 
@@ -273,11 +297,7 @@ function displayMedicines() {
     medicineList.innerHTML = "";
 
     if (medicines.length === 0) {
-
-        medicineList.innerHTML = `
-            <p>No medicines added yet.</p>
-        `;
-
+        medicineList.innerHTML = "<p>No medicines added yet.</p>";
         return;
     }
 
@@ -294,10 +314,7 @@ function displayMedicines() {
                 <p>Status: ${escapeHTML(medicine.status || "Upcoming")}</p>
             </div>
 
-            <button class="delete-button"
-                    data-id="${medicine.id}">
-                Delete
-            </button>
+            <button class="delete-button">Delete</button>
         `;
 
         card.querySelector(".delete-button").addEventListener("click", () => {
@@ -323,11 +340,8 @@ function displayReminders() {
     reminderList.innerHTML = "";
 
     if (medicines.length === 0) {
-
-        reminderList.innerHTML = `
-            <p>No reminders available. Add a medicine to get started.</p>
-        `;
-
+        reminderList.innerHTML =
+            "<p>No reminders available. Add a medicine to get started.</p>";
         return;
     }
 
@@ -398,9 +412,7 @@ function setText(id, value) {
 
 async function deleteMedicine(id) {
 
-    if (!confirm("Are you sure you want to delete this medicine?")) {
-        return;
-    }
+    if (!confirm("Are you sure you want to delete this medicine?")) return;
 
     try {
 
@@ -408,8 +420,10 @@ async function deleteMedicine(id) {
             method: "DELETE"
         });
 
-        if (!response.ok) {
-            throw new Error("Unable to delete medicine.");
+        const result = await readServerResponse(response);
+
+        if (!response.ok || !result.success) {
+            throw new Error(result.message || "Unable to delete medicine.");
         }
 
         await loadMedicines();
@@ -417,7 +431,7 @@ async function deleteMedicine(id) {
     } catch (error) {
 
         console.error("Delete error:", error);
-        alert("Unable to delete medicine.");
+        alert(error.message);
 
     }
 }
@@ -442,9 +456,7 @@ async function checkDailyReminders() {
         for (const medicine of medicines) {
 
             if (medicine.status === "Taken" ||
-                medicine.status === "Missed") {
-                continue;
-            }
+                medicine.status === "Missed") continue;
 
             if (medicine.status === "Snoozed") {
 
@@ -456,13 +468,15 @@ async function checkDailyReminders() {
 
                 if (now >= snoozeTime) {
 
-                    await fetch(`/update_status/${medicine.id}`, {
+                    const response = await fetch(`/update_status/${medicine.id}`, {
                         method: "PUT",
                         headers: {
                             "Content-Type": "application/json"
                         },
                         body: JSON.stringify({ status: "Upcoming" })
                     });
+
+                    if (!response.ok) continue;
 
                     await loadMedicines();
 
@@ -482,15 +496,11 @@ async function checkDailyReminders() {
 
             const scheduledTime = getTodayTime(medicine.time);
 
-            if (!scheduledTime || now < scheduledTime) {
-                continue;
-            }
+            if (!scheduledTime || now < scheduledTime) continue;
 
             const attempts = Number(medicine.attempts || 0);
 
-            if (attempts >= 3) {
-                continue;
-            }
+            if (attempts >= 3) continue;
 
             if (medicine.last_reminded) {
 
@@ -498,12 +508,9 @@ async function checkDailyReminders() {
                     medicine.last_reminded.replace(" ", "T")
                 );
 
-                const minutesPassed =
-                    (now - lastReminded) / 60000;
+                const minutesPassed = (now - lastReminded) / 60000;
 
-                if (minutesPassed < 5) {
-                    continue;
-                }
+                if (minutesPassed < 5) continue;
             }
 
             await triggerMedicineAlarm(medicine);
@@ -562,13 +569,14 @@ async function triggerMedicineAlarm(medicine) {
             { method: "POST" }
         );
 
-        if (!response.ok) {
-            throw new Error("Unable to record reminder attempt.");
+        const result = await readServerResponse(response);
+
+        if (!response.ok || !result.success) {
+            throw new Error(result.message || "Unable to record reminder attempt.");
         }
 
         showAlarmPanel(medicine);
         sendBrowserNotification(medicine);
-
         startAlarmSound();
 
     } catch (error) {
@@ -610,8 +618,7 @@ function sendBrowserNotification(medicine) {
         const notification = new Notification(
             "MedAssist Medicine Reminder",
             {
-                body: `Time to take ${medicine.name} (${medicine.dosage}).`,
-                icon: "/static/favicon.ico"
+                body: `Time to take ${medicine.name} (${medicine.dosage}).`
             }
         );
 
@@ -624,7 +631,7 @@ function sendBrowserNotification(medicine) {
 
 
 // =====================================
-// TAKEN / MISSED BUTTON
+// TAKEN BUTTON
 // =====================================
 
 async function updateActiveReminder(status) {
@@ -646,23 +653,83 @@ async function updateActiveReminder(status) {
             body: JSON.stringify({ status })
         });
 
-        if (!response.ok) {
-            throw new Error("Unable to update medicine status.");
+        const result = await readServerResponse(response);
+
+        if (!response.ok || !result.success) {
+            throw new Error(result.message || "Unable to update medicine status.");
         }
 
         hideAlarmPanel();
         await loadMedicines();
 
-        alert(
-            status === "Taken"
-                ? "Medicine marked as Taken."
-                : "Medicine marked as Not Available."
-        );
+        alert("Medicine marked as Taken.");
 
     } catch (error) {
 
         console.error("Status update error:", error);
-        alert("Unable to update status. Please try again.");
+        alert(error.message);
+
+    }
+}
+
+
+// =====================================
+// NOT AVAILABLE - EMAIL CAREGIVER NOW
+// =====================================
+
+async function handleNotAvailable() {
+
+    if (!activeAlarmMedicine) {
+        alert("No active reminder.");
+        return;
+    }
+
+    const medicineId = activeAlarmMedicine.id;
+    const button = document.getElementById("missedButton");
+
+    if (button) button.disabled = true;
+
+    try {
+
+        const response = await fetch(`/not_available/${medicineId}`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            }
+        });
+
+        const result = await readServerResponse(response);
+
+        if (!response.ok || !result.success) {
+            throw new Error(result.message || "Unable to notify caregiver.");
+        }
+
+        hideAlarmPanel();
+        await loadMedicines();
+
+        if (result.email_sent) {
+
+            alert(
+                "Not Available recorded. Gmail notification sent to the caregiver!"
+            );
+
+        } else {
+
+            alert(
+                "Caregiver alert recorded, but email was not sent.\n\n" +
+                result.message
+            );
+
+        }
+
+    } catch (error) {
+
+        console.error("Not Available error:", error);
+        alert(error.message);
+
+    } finally {
+
+        if (button) button.disabled = false;
 
     }
 }
@@ -688,8 +755,10 @@ async function snoozeActiveReminder() {
             { method: "POST" }
         );
 
-        if (!response.ok) {
-            throw new Error("Unable to snooze reminder.");
+        const result = await readServerResponse(response);
+
+        if (!response.ok || !result.success) {
+            throw new Error(result.message || "Unable to snooze reminder.");
         }
 
         hideAlarmPanel();
@@ -700,7 +769,7 @@ async function snoozeActiveReminder() {
     } catch (error) {
 
         console.error("Snooze error:", error);
-        alert("Unable to snooze reminder.");
+        alert(error.message);
 
     }
 }
@@ -740,7 +809,7 @@ async function checkCaregiverAlerts() {
 
         if (!response.ok) return;
 
-        const alerts = await response.json();
+        const alerts = await readServerResponse(response);
 
         if (Array.isArray(alerts) && alerts.length > 0) {
 
